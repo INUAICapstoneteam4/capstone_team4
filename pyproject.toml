@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "deepeval>=4.3.6",
     "openai>=3.60.0",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
@@ -19,3 +20,6 @@ capstone-team4 = "capstone_team4:main"
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = []

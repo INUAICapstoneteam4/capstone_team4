@@ -17,6 +17,16 @@ class SupportTools:
     def _load(self, filename: str) -> list[dict]:
         return json.loads((DATA_DIR / "system" / f"{filename}.json").read_text(encoding="utf-8"))
 
+    def has_repeated_unresolved(self, session: Session, order_id: str, intents: list[str]) -> bool:
+        categories = [category for category in ("배송", "환불", "반품", "교환", "취소") if any(category in intent for intent in intents)]
+        if not session.customer_id or not categories:
+            return False
+        path = DATA_DIR / "knowledge" / "consultation_history.json"
+        records = json.loads(path.read_text(encoding="utf-8"))
+        related = [record for record in records if record.get("customer_id") == session.customer_id and record.get("order_id") == order_id and any(category in str(record.get("intent", "")) for category in categories)]
+        related.sort(key=lambda record: record.get("created_at", ""), reverse=True)
+        return len(related) >= 2 and all(record.get("resolution_status") in {"미해결", "부분해결"} for record in related[:2])
+
     def execute(self, request: ToolRequest, session: Session) -> ToolResult:
         if request.name not in {"get_order", "get_delivery_status", "check_refund"}:
             return ToolResult(request, "error", error="지원하지 않는 도구입니다.")
@@ -58,7 +68,7 @@ class SupportTools:
             data = {"order_id": order["order_id"], "order_status": order["status"], "paid_amount": order["amounts"]["paid_amount"], "claim": order.get("claim"), "product_return_conditions": [conditions.get(item["product_id"]) for item in order["items"]]}
         return ToolResult(request, "success", data=data)
 
-    def handoff(self, session: Session, reason: str, codes: list[str] | None = None) -> ToolResult:
+    def handoff(self, session: Session, reason: str, codes: list[str] | None = None, summary: str = "") -> ToolResult:
         request = ToolRequest("handoff")
         now = datetime.now(ZoneInfo("Asia/Seoul"))
         codes = codes or []
@@ -71,7 +81,7 @@ class SupportTools:
             database.parent.mkdir(parents=True, exist_ok=True)
             with sqlite3.connect(database) as connection:
                 connection.execute("CREATE TABLE IF NOT EXISTS handoffs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, customer_id TEXT, method TEXT NOT NULL, reason TEXT NOT NULL, codes TEXT NOT NULL)")
-                connection.execute("INSERT INTO handoffs VALUES (?, ?, ?, ?, ?, ?)", (reference, now.isoformat(), session.customer_id, method, reason, json.dumps(codes, ensure_ascii=False)))
+                connection.execute("INSERT INTO handoffs VALUES (?, ?, ?, ?, ?, ?)", (reference, now.isoformat(), session.customer_id, method, f"{reason}\n{summary}".strip(), json.dumps(codes, ensure_ascii=False)))
         except (OSError, sqlite3.Error):
             return ToolResult(request, "error", error="가상 상담원 접수를 저장하지 못했습니다.")
         return ToolResult(request, "success", data={"receipt_id": reference, "method": method, "status": "가상 접수 완료", "created_at": now.isoformat(), "simulation": True})

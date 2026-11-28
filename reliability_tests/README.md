@@ -1,5 +1,17 @@
 # 신뢰성 우선순위 테스트
 
+## DeepEval 답변 평가
+
+`uv sync`로 개발 의존성을 설치하고 LLM 서버 연결을 확인합니다.
+
+```bash
+uv run python reliability_tests/deepeval_test.py --case P3-DELIVERY
+uv run python reliability_tests/deepeval_test.py --customer C0019 --question "극세사 차렵이불이 배송 중인가요?"
+uv run python reliability_tests/deepeval_test.py --case P3-DELIVERY --output .runtime/deepeval-result.json
+```
+
+상담 흐름에서 DeepEval 검증을 먼저 실행하고, 그 최종 답변을 이 스크립트에서 다시 평가합니다. 근거가 없으면 근거 일치도는 평가하지 않습니다. 기존 LLM을 평가 모델로 사용하며 여러 번 호출하므로 시간이 걸릴 수 있습니다. 평가 점수는 자동 판정이며 사람이 함께 확인해야 합니다. 상담원 연결 사례는 가상 접수 기록이 생성될 수 있습니다. 저장 결과에는 질문, 답변, 조회 정보와 정책 근거가 포함됩니다.
+
 ## LLM 답변 검토 시간 비교
 
 ```bash

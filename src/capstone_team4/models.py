@@ -53,6 +53,7 @@ class EvidenceAssessment:
     status: Literal["sufficient", "insufficient", "handoff"]
     reason: str = ""
     revised_query: str | None = None
+    exception_codes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -65,3 +66,4 @@ class Draft:
 class Verification:
     passed: bool
     issues: list[str] = field(default_factory=list)
+    details: list[str] = field(default_factory=list)

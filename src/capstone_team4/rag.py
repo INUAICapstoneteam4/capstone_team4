@@ -73,15 +73,20 @@ class PolicyRAG:
         return ToolResult(request, "success", evidence=evidence)
 
     def assess(self, question: str, results: list[ToolResult]) -> EvidenceAssessment:
+        manual = (DATA_DIR / "knowledge" / "agent_escalation_manual.md").read_text(encoding="utf-8").split("## [MAN-003]")[0]
         data = self.agent._request_json(
             "질문을 해결할 근거가 충분한지 판단하세요. 상담원 연결이 필요한 예외를 확인하면 handoff, "
             "성공한 배송 조회 결과에 주문번호와 배송 상태가 있으면 사용자가 주문번호를 직접 말하지 않았더라도 "
             "주문과 배송 상태가 확인된 것입니다. 도구 요청의 인자보다 성공한 조회 결과를 우선하세요. "
             "근거가 부족하면 insufficient, 충분하면 sufficient를 사용하세요. "
-            "JSON 객체 {\"status\":\"sufficient|insufficient|handoff\",\"reason\":\"이유\",\"revised_query\":\"재검색어 또는 null\"}만 반환하세요.",
-            {"question": question, "results": [asdict(result) for result in results]},
+            "예외 코드가 확인되면 exception_codes에 E01~E11 코드를 넣으세요. "
+            "JSON 객체 {\"status\":\"sufficient|insufficient|handoff\",\"reason\":\"이유\",\"revised_query\":\"재검색어 또는 null\",\"exception_codes\":[]}만 반환하세요.",
+            {"question": question, "results": [asdict(result) for result in results], "handoff_manual": manual},
             stage="근거 평가",
         )
         if data.get("status") not in {"sufficient", "insufficient", "handoff"} or not isinstance(data.get("reason"), str) or (data.get("revised_query") is not None and not isinstance(data["revised_query"], str)):
             raise ValueError("근거 평가 결과 형식이 올바르지 않습니다.")
-        return EvidenceAssessment(data["status"], data["reason"], data.get("revised_query"))
+        codes = data.get("exception_codes", [])
+        if not isinstance(codes, list) or not all(isinstance(code, str) and re.fullmatch(r"E(?:0[1-9]|1[01])", code) for code in codes):
+            raise ValueError("근거 평가의 예외 코드가 올바르지 않습니다.")
+        return EvidenceAssessment(data["status"], data["reason"], data.get("revised_query"), codes)

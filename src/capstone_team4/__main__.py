@@ -25,7 +25,11 @@ def main() -> None:
 
     session = Session(customer_id=args.customer)
     agent = Agent(timeout=args.timeout)
-    trace = (lambda message: print(f"[처리 과정] {message}", flush=True)) if args.trace else None
+    events = []
+    def trace(message):
+        events.append(message)
+        if args.trace:
+            print(f"[처리 과정] {message}", flush=True)
     workflow = SupportWorkflow(agent, PolicyRAG(agent), SupportTools(), Verifier(agent), trace=trace)
     print("가상 고객 상담 | /exit 종료 · /reset 대화 초기화")
     while True:
@@ -41,6 +45,7 @@ def main() -> None:
             continue
         if not question:
             continue
+        events.clear()
         print("상담 내용을 확인하는 중…", flush=True)
         try:
             answer = workflow.respond(question, session)
@@ -59,7 +64,7 @@ def main() -> None:
         try:
             log_path.parent.mkdir(parents=True, exist_ok=True)
             with log_path.open("a", encoding="utf-8") as log:
-                log.write(json.dumps({"time": datetime.now(ZoneInfo("Asia/Seoul")).isoformat(), "customer_id": session.customer_id, "question": question, "answer": answer}, ensure_ascii=False) + "\n")
+                log.write(json.dumps({"time": datetime.now(ZoneInfo("Asia/Seoul")).isoformat(), "customer_id": session.customer_id, "question": question, "answer": answer, "events": events}, ensure_ascii=False) + "\n")
         except OSError:
             print("처리 기록을 저장하지 못했습니다.")
 
