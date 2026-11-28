@@ -4,7 +4,7 @@
 
 ## 공통 코드 틀
 
-프로젝트 루트에서 `uv run python -m capstone_team4 --customer C0004`로 실행합니다. 현재는 개발용 인터페이스이며 질문을 입력하면 구현이 필요한 단계가 표시됩니다.
+프로젝트 루트에서 `uv run python -m capstone_team4 --customer C0004`로 실행합니다. LLM 서버에 연결되어 있어야 합니다.
 
 | 파일 | 담당 범위 |
 | --- | --- |
@@ -13,6 +13,10 @@
 | `rag.py` | 검색어 재구성, 정책 검색, 근거 평가 |
 | `tools.py`, `verification.py` | 고객 데이터 조회, 상담원 접수, LLM 및 Python 검증 |
 
-각 파일은 `src/capstone_team4/`에 있습니다. 공통 자료형은 개발 과정에서 팀이 합의해 확장합니다. 워크플로 분기와 재검색 연결은 작성되어 있으며, 실제 조회, 상담원 접수, 근거 평가 및 검증 기능은 구현이 필요합니다.
+각 파일은 `src/capstone_team4/`에 있습니다. 고객 데이터 조회, 승인·유효 정책의 문자 검색과 LLM 기반 의미 검색, RRF 순위 결합, 근거 평가와 답변 검토가 연결되어 있습니다. 의미 검색은 임베딩 대신 LLM이 문서의 관련 순위를 판단합니다.
 
-Agent는 `get_order`, `get_delivery_status`, `check_refund` 도구 요청과 정책 검색어를 계획합니다. `SupportTools.execute(request, session)`은 `ToolResult`를 반환하고 고객 소유권과 인자를 확인해야 합니다. `PolicyRAG.search(query)`도 `ToolResult`를 반환하며, `assess(question, results)`는 `EvidenceAssessment`를 반환합니다. 상담원 접수와 두 검증 함수도 각각 `tools.py`, `verification.py`의 인터페이스에 맞춰 구현합니다. 워크플로는 근거가 부족하면 수정 검색어로 한 번 재검색하며, 검증 함수가 연결되기 전에는 답변을 내보내지 않습니다.
+상담원 연결은 `.runtime/handoffs.sqlite3`에 저장되는 가상 접수입니다. 평일과 시간만으로 운영 시간을 판단하므로 공휴일은 반영하지 않습니다. 실제 상담원에게 전달되지는 않습니다. 상담 입출력은 `.runtime/conversations.jsonl`에 기록되며 두 파일은 Git에서 제외됩니다.
+
+Agent는 `get_order`, `get_delivery_status`, `check_refund` 도구 요청과 정책 검색어를 계획합니다. 워크플로는 근거가 부족하면 수정 검색어로 한 번 재검색합니다. Python 검증은 답변의 구조화된 `claims` 값이 조회 결과에 있는지 확인하며, 자유 문장 전체를 완전하게 검증하지는 못합니다.
+
+답변 검증에 실패하면 LLM에 검증 문제와 조회 결과를 전달해 한 번 수정하고 두 검증을 다시 수행합니다. 재검증에도 실패하면 확인 불가를 안내합니다.

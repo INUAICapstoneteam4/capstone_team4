@@ -2,7 +2,9 @@
 
 import json
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from .llm import create_client
 
@@ -37,26 +39,7 @@ class Agent:
             "exception_codes(확인된 E01~E11 코드 배열), evidence(고객 발화의 근거 문장 배열).\n\n"
             f"상담원 연결 매뉴얼:\n{manual}"
         )
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": json.dumps({"question": question, "history": session.history}, ensure_ascii=False)},
-            ],
-            temperature=0,
-        )
-        content = response.choices[0].message.content
-        if not content:
-            raise ValueError("상황 분석 LLM이 빈 응답을 반환했습니다.")
-        content = content.strip()
-        if content.startswith("```") and content.endswith("```"):
-            content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        try:
-            data = json.loads(content)
-        except json.JSONDecodeError as error:
-            raise ValueError("상황 분석 LLM이 유효한 JSON을 반환하지 않았습니다.") from error
-        if not isinstance(data, dict):
-            raise ValueError("상황 분석 결과는 JSON 객체여야 합니다.")
+        data = self._request_json(prompt, {"question": question, "history": session.history}, stage="상황 분석")
         if data.get("route") not in {"handoff", "clarify", "out_of_scope", "consultation"}:
             raise ValueError("상황 분석 결과의 route가 올바르지 않습니다.")
         if data.get("urgency") not in {"urgent", "high", "normal"}:
@@ -75,8 +58,10 @@ class Agent:
             "형식은 {\"tools\":[{\"name\":\"get_order|get_delivery_status|check_refund\","
             "\"arguments\":{}}],\"policy_query\":\"검색어 또는 null\"}입니다. "
             "도구 이름은 get_order, get_delivery_status, check_refund만 사용하세요. "
+            "조회 인자는 order_id, product_name, query 중 하나를 사용하세요. "
             "고객이 말하지 않은 주문번호는 만들지 마세요. 정책이 필요하면 검색어를 재구성하세요.",
             {"question": question, "history": session.history, "analysis": asdict(analysis)},
+            stage="처리 계획",
         )
         tools = data.get("tools")
         query = data.get("policy_query")
@@ -93,36 +78,54 @@ class Agent:
         data = self._request_json(
             "고객 질문과 조회 결과를 바탕으로 답변을 작성하세요. 조회 결과에서 확인되지 않은 사실, "
             "보상, 상담원 접수 결과를 만들지 마세요. JSON 객체만 반환하세요. "
+            "가상 접수 결과는 실제 상담원 연결이 아닌 테스트용 접수임을 명확히 하세요. "
+            "금액, 날짜, 상태 등 고객 데이터의 핵심 값은 claims에 원본 필드 이름과 원본 값을 그대로 넣으세요. "
             "형식은 {\"text\":\"고객 답변\",\"claims\":{\"필드명\":\"조회 결과에 근거한 값\"}}입니다.",
             {"question": question, "history": session.history, "results": [asdict(result) for result in results]},
+            stage="답변 생성",
         )
         if not isinstance(data.get("text"), str) or not data["text"].strip() or not isinstance(data.get("claims"), dict):
             raise ValueError("답변 생성 결과의 형식이 올바르지 않습니다.")
         return Draft(text=data["text"], claims=data["claims"])
 
-    def _request_json(self, prompt: str, payload: dict) -> dict:
+    def revise(self, question: str, session: Session, draft: Draft, results: list[ToolResult], issues: list[str]) -> Draft:
+        data = self._request_json(
+            "고객 질문, 조회 결과와 검증 문제를 참고해 답변을 수정하세요. "
+            "확인되지 않은 사실이나 상담원 접수 결과를 만들지 마세요. "
+            "JSON 객체만 반환하세요. 형식은 {\"text\":\"수정된 답변\",\"claims\":{\"필드명\":\"근거에 있는 값\"}}입니다.",
+            {"question": question, "history": session.history, "draft": asdict(draft),
+             "results": [asdict(result) for result in results], "issues": issues},
+            stage="답변 수정",
+        )
+        if not isinstance(data.get("text"), str) or not data["text"].strip() or not isinstance(data.get("claims"), dict):
+            raise ValueError("수정된 답변의 형식이 올바르지 않습니다.")
+        return Draft(text=data["text"], claims=data["claims"])
+
+    def _request_json(self, prompt: str, payload: dict, stage: str = "LLM 처리") -> dict:
         if self.client is None:
             self.client, self.model = create_client(self.timeout)
         if not self.model:
             raise ValueError("LLM 모델 이름이 필요합니다.")
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-            ],
-            temperature=0,
-        )
-        content = response.choices[0].message.content
-        if not content:
-            raise ValueError("LLM이 빈 응답을 반환했습니다.")
-        content = content.strip()
-        if content.startswith("```") and content.endswith("```"):
-            content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        try:
-            data = json.loads(content)
-        except json.JSONDecodeError as error:
-            raise ValueError("LLM이 유효한 JSON을 반환하지 않았습니다.") from error
-        if not isinstance(data, dict):
-            raise ValueError("LLM 결과는 JSON 객체여야 합니다.")
-        return data
+        today = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
+        messages = [
+            {"role": "system", "content": f"현재 한국 날짜는 {today}입니다. 테스트 데이터의 날짜를 임의로 잘못된 값이라고 판단하지 마세요.\n{prompt}"},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ]
+        for attempt in range(2):
+            response = self.client.chat.completions.create(
+                model=self.model, messages=messages, temperature=0,
+            )
+            content = response.choices[0].message.content if response.choices else None
+            if content:
+                decoder = json.JSONDecoder()
+                position = content.find("{")
+                if position >= 0:
+                    try:
+                        data, _ = decoder.raw_decode(content[position:])
+                    except json.JSONDecodeError:
+                        data = None
+                    if isinstance(data, dict):
+                        return data
+            if attempt == 0:
+                messages.append({"role": "user", "content": "이전 응답의 형식이 올바르지 않았습니다. 설명 없이 유효한 JSON 객체 하나만 반환하세요."})
+        raise ValueError(f"{stage} 단계에서 LLM이 유효한 JSON 객체를 반환하지 않았습니다.")

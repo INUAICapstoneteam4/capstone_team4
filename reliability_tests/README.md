@@ -1,5 +1,13 @@
 # 신뢰성 우선순위 테스트
 
+## LLM 답변 검토 시간 비교
+
+```bash
+uv run python reliability_tests/compare_review.py --customer C0004
+```
+
+질문을 입력하면 LLM 답변 검토가 포함된 경우와 제외된 경우를 각각 실행하고 단계별 시간을 출력합니다. Python 최종 검증은 두 경우 모두 실행합니다. 각각 독립 호출하므로 답변과 경로가 달라질 수 있으며 결과의 정확성은 수동으로 확인해야 합니다. 실제 LLM API가 호출됩니다.
+
 ## 상황 분석 단계만 테스트
 
 프로젝트 루트의 `.env`에 `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`를 설정하고 모델 서버에 연결한 뒤 실행합니다.
@@ -18,6 +26,7 @@ uv run python reliability_tests/test_analysis.py --question "상담원과 이야
 `analysis_cases.json`의 기대 경로와 예외 코드를 비교합니다. 이 비교는 의도와 근거 문장의 정확성까지 보장하지 않으므로 출력된 전체 결과도 확인합니다. `--timeout 120`으로 호출 제한 시간을 조정할 수 있습니다. 테스트는 실제 LLM API를 호출합니다.
 
 ## 전체 워크플로 테스트
+
 
 프로젝트 루트에서 실행합니다.
 
