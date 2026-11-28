@@ -1,5 +1,7 @@
 import argparse
 
+from openai import APIError
+
 from .agent import Agent
 from .models import Session
 from .rag import PolicyRAG
@@ -33,6 +35,9 @@ def main() -> None:
             answer = workflow.respond(question, session)
         except NotImplementedError as error:
             print(f"미구현: {error}")
+            continue
+        except (APIError, ValueError) as error:
+            print(f"처리 오류: {type(error).__name__}: {error}")
             continue
         print(f"상담원> {answer}")
         session.history.extend([

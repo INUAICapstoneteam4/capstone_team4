@@ -1,11 +1,12 @@
 """워크플로·Agent 담당 영역."""
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 from .llm import create_client
 
-from .models import Analysis, Draft, Plan, Session, ToolResult
+from .models import Analysis, Draft, Plan, Session, ToolRequest, ToolResult
 
 
 class Agent:
@@ -69,7 +70,59 @@ class Agent:
         return Analysis(**{key: data[key] for key in ("intents", "urgency", "route", "reason", "exception_codes", "evidence")})
 
     def plan(self, question: str, session: Session, analysis: Analysis) -> Plan:
-        raise NotImplementedError("처리 계획과 도구 선택 LLM을 구현해야 합니다")
+        data = self._request_json(
+            "고객 요청을 해결할 조회 도구와 정책 검색어를 선택하세요. JSON 객체만 반환하세요. "
+            "형식은 {\"tools\":[{\"name\":\"get_order|get_delivery_status|check_refund\","
+            "\"arguments\":{}}],\"policy_query\":\"검색어 또는 null\"}입니다. "
+            "도구 이름은 get_order, get_delivery_status, check_refund만 사용하세요. "
+            "고객이 말하지 않은 주문번호는 만들지 마세요. 정책이 필요하면 검색어를 재구성하세요.",
+            {"question": question, "history": session.history, "analysis": asdict(analysis)},
+        )
+        tools = data.get("tools")
+        query = data.get("policy_query")
+        if not isinstance(tools, list) or (query is not None and not isinstance(query, str)):
+            raise ValueError("처리 계획의 도구 목록 또는 정책 검색어가 올바르지 않습니다.")
+        requests = []
+        for item in tools:
+            if not isinstance(item, dict) or item.get("name") not in {"get_order", "get_delivery_status", "check_refund"} or not isinstance(item.get("arguments"), dict):
+                raise ValueError("허용되지 않았거나 형식이 잘못된 도구 요청입니다.")
+            requests.append(ToolRequest(name=item["name"], arguments=item["arguments"]))
+        return Plan(tools=requests, policy_query=query.strip() or None if query else None)
 
     def draft(self, question: str, session: Session, results: list[ToolResult]) -> Draft:
-        raise NotImplementedError("답변 생성 LLM을 구현해야 합니다")
+        data = self._request_json(
+            "고객 질문과 조회 결과를 바탕으로 답변을 작성하세요. 조회 결과에서 확인되지 않은 사실, "
+            "보상, 상담원 접수 결과를 만들지 마세요. JSON 객체만 반환하세요. "
+            "형식은 {\"text\":\"고객 답변\",\"claims\":{\"필드명\":\"조회 결과에 근거한 값\"}}입니다.",
+            {"question": question, "history": session.history, "results": [asdict(result) for result in results]},
+        )
+        if not isinstance(data.get("text"), str) or not data["text"].strip() or not isinstance(data.get("claims"), dict):
+            raise ValueError("답변 생성 결과의 형식이 올바르지 않습니다.")
+        return Draft(text=data["text"], claims=data["claims"])
+
+    def _request_json(self, prompt: str, payload: dict) -> dict:
+        if self.client is None:
+            self.client, self.model = create_client(self.timeout)
+        if not self.model:
+            raise ValueError("LLM 모델 이름이 필요합니다.")
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ],
+            temperature=0,
+        )
+        content = response.choices[0].message.content
+        if not content:
+            raise ValueError("LLM이 빈 응답을 반환했습니다.")
+        content = content.strip()
+        if content.startswith("```") and content.endswith("```"):
+            content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError as error:
+            raise ValueError("LLM이 유효한 JSON을 반환하지 않았습니다.") from error
+        if not isinstance(data, dict):
+            raise ValueError("LLM 결과는 JSON 객체여야 합니다.")
+        return data

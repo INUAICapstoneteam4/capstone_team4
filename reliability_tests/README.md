@@ -6,12 +6,14 @@
 
 ```bash
 uv run python reliability_tests/test_analysis.py --interactive
+uv run python reliability_tests/test_analysis.py --interactive --plan
 uv run python reliability_tests/test_analysis.py --case SAFETY
 uv run python reliability_tests/test_analysis.py
 uv run python reliability_tests/test_analysis.py --question "상담원과 이야기하고 싶어요"
 ```
 
 `--interactive`에서는 질문을 반복 입력하고 `/exit`으로 종료합니다. 각 질문은 대화 이력 없이 독립적으로 분석합니다.
+`--plan`을 추가하면 일반 상담으로 분류된 질문의 도구 선택과 정책 검색어도 출력합니다.
 
 `analysis_cases.json`의 기대 경로와 예외 코드를 비교합니다. 이 비교는 의도와 근거 문장의 정확성까지 보장하지 않으므로 출력된 전체 결과도 확인합니다. `--timeout 120`으로 호출 제한 시간을 조정할 수 있습니다. 테스트는 실제 LLM API를 호출합니다.
 
