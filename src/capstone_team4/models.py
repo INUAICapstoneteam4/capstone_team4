@@ -16,6 +16,8 @@ class Analysis:
     urgency: str
     route: Literal["consultation", "handoff", "clarify", "out_of_scope"]
     reason: str = ""
+    exception_codes: list[str] = field(default_factory=list)
+    evidence: list[str] = field(default_factory=list)
 
 
 @dataclass

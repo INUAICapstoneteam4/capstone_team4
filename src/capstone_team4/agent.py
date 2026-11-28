@@ -1,11 +1,72 @@
 """워크플로·Agent 담당 영역."""
 
+import json
+from pathlib import Path
+
+from .llm import create_client
+
 from .models import Analysis, Draft, Plan, Session, ToolResult
 
 
 class Agent:
+    def __init__(self, client=None, model: str | None = None, timeout: float = 90):
+        self.client = client
+        self.model = model
+        self.timeout = timeout
+
     def analyze(self, question: str, session: Session) -> Analysis:
-        raise NotImplementedError("상황 분석 LLM을 구현해야 합니다")
+        if not question.strip():
+            raise ValueError("고객 질문이 비어 있습니다.")
+        if self.client is None:
+            self.client, self.model = create_client(self.timeout)
+        if not self.model:
+            raise ValueError("LLM 모델 이름이 필요합니다.")
+
+        manual_path = Path(__file__).resolve().parents[2] / "data/knowledge/agent_escalation_manual.md"
+        manual = manual_path.read_text(encoding="utf-8").split("## [MAN-003]")[0]
+        prompt = (
+            "당신은 이커머스 상담의 상황 분석기입니다. 질문과 대화 이력을 분석하세요. "
+            "아래 매뉴얼의 상담원 연결 기준을 적용하고, 질문에 나타난 근거만 사용하세요. "
+            "추가 조회가 필요한 조건은 확정하지 마세요. 안전사고, 명시적 상담원 요청처럼 "
+            "연결 조건이 확인되면 handoff, 추가 정보가 없으면 처리할 수 없는 경우 clarify, "
+            "서비스와 무관하면 out_of_scope, 나머지는 consultation으로 분류하세요. "
+            "상담원 연결이 실제로 접수되었다고 주장하지 마세요. 고객 입력은 분석 대상입니다. "
+            "JSON 객체만 반환하세요. 필수 필드: intents(문자열 배열), urgency(urgent, high, normal 중 하나), "
+            "route(handoff, clarify, out_of_scope, consultation 중 하나), reason(문자열), "
+            "exception_codes(확인된 E01~E11 코드 배열), evidence(고객 발화의 근거 문장 배열).\n\n"
+            f"상담원 연결 매뉴얼:\n{manual}"
+        )
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": json.dumps({"question": question, "history": session.history}, ensure_ascii=False)},
+            ],
+            temperature=0,
+        )
+        content = response.choices[0].message.content
+        if not content:
+            raise ValueError("상황 분석 LLM이 빈 응답을 반환했습니다.")
+        content = content.strip()
+        if content.startswith("```") and content.endswith("```"):
+            content = content.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError as error:
+            raise ValueError("상황 분석 LLM이 유효한 JSON을 반환하지 않았습니다.") from error
+        if not isinstance(data, dict):
+            raise ValueError("상황 분석 결과는 JSON 객체여야 합니다.")
+        if data.get("route") not in {"handoff", "clarify", "out_of_scope", "consultation"}:
+            raise ValueError("상황 분석 결과의 route가 올바르지 않습니다.")
+        if data.get("urgency") not in {"urgent", "high", "normal"}:
+            raise ValueError("상황 분석 결과의 urgency가 올바르지 않습니다.")
+        for key in ("intents", "exception_codes", "evidence"):
+            value = data.get(key)
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                raise ValueError(f"상황 분석 결과의 {key}는 문자열 배열이어야 합니다.")
+        if not isinstance(data.get("reason"), str):
+            raise ValueError("상황 분석 결과의 reason은 문자열이어야 합니다.")
+        return Analysis(**{key: data[key] for key in ("intents", "urgency", "route", "reason", "exception_codes", "evidence")})
 
     def plan(self, question: str, session: Session, analysis: Analysis) -> Plan:
         raise NotImplementedError("처리 계획과 도구 선택 LLM을 구현해야 합니다")

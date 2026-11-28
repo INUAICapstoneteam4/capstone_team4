@@ -1,0 +1,8 @@
+[
+  {"id": "SAFETY", "question": "구매한 상품을 쓰다가 손을 데었어요. 환불해 주세요.", "expected_route": "handoff", "expected_code": "E02"},
+  {"id": "HUMAN", "question": "상담원과 직접 이야기하고 싶어요.", "expected_route": "handoff", "expected_code": "E10"},
+  {"id": "SECURITY", "question": "제 계정이 도용된 것 같아요.", "expected_route": "handoff", "expected_code": "E08"},
+  {"id": "DELIVERY", "question": "구매한 모니터가 언제 도착하나요?", "expected_route": "consultation"},
+  {"id": "UNCLEAR", "question": "그거 어떻게 됐나요?", "expected_route": "clarify"},
+  {"id": "UNRELATED", "question": "오늘 서울 날씨를 알려주세요.", "expected_route": "out_of_scope"}
+]
