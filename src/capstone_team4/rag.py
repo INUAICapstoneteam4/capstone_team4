@@ -63,9 +63,23 @@ class PolicyRAG:
             raise ValueError("정책 의미 검색에서 잘못된 문서 ID를 반환했습니다.")
         lexical_ids = [item.source for score, item in sorted(candidates, key=lambda entry: entry[0], reverse=True) if score > 0]
         scores = {}
-        for ranking in (lexical_ids, semantic_ids):
-            for rank, document_id in enumerate(ranking, start=1):
-                scores[document_id] = scores.get(document_id, 0) + 1 / (60 + rank)
+        ordered = sorted(candidates, key=lambda entry: entry[0], reverse=True)
+        previous_score = None
+        lexical_rank = 0
+
+        for position, (score, item) in enumerate(ordered, start=1):
+            if score <= 0:
+                break
+
+            # 점수가 달라질 때만 순위를 갱신해요.
+            if score != previous_score:
+                lexical_rank = position
+                previous_score = score
+
+            scores[item.source] = 1 / (60 + lexical_rank)
+
+        for rank, document_id in enumerate(semantic_ids, start=1):
+            scores[document_id] = scores.get(document_id, 0) + 1 / (60 + rank)
         ranked = sorted(scores, key=lambda document_id: scores[document_id], reverse=True)
         evidence = [documents[document_id] for document_id in ranked[:3]]
         if not evidence:
